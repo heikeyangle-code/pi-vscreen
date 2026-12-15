@@ -33,6 +33,8 @@ import java.util.List;
 public final class UiAgentMain {
     private static final int MAX_NODES = 4000;
     private static final int MAX_DEPTH = 80;
+    private static final int FLAT_VISIT_LIMIT = 12000;
+    private static final long FLAT_TIME_BUDGET_MS = 1500L;
     private static final int FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES = 1;
 
     private static UiAutomation automation;
@@ -129,6 +131,9 @@ public final class UiAgentMain {
                 case "tree":
                     body = tree(displayOf(req), req.optInt("maxNodes", MAX_NODES), req.optLong("waitMs", 300));
                     break;
+                case "flat":
+                    body = flat(req);
+                    break;
                 case "focused":
                     body = focused(displayOf(req), req.optLong("waitMs", 300));
                     break;
@@ -169,6 +174,14 @@ public final class UiAgentMain {
         return display;
     }
 
+    private static boolean isExcludedWindow(AccessibilityWindowInfo w) {
+        int t = w.getType();
+        return t == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                || t == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                || t == AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY
+                || t == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER;
+    }
+
     private static List<AccessibilityWindowInfo> windows(int display, long waitMs) {
         long effectiveWait = Math.max(0, waitMs);
         if (!everSawWindows && System.currentTimeMillis() - connectedAt < 4000) {
@@ -185,7 +198,10 @@ public final class UiAgentMain {
             List<AccessibilityWindowInfo> usable = new ArrayList<>();
             if (found != null) {
                 for (AccessibilityWindowInfo w : found) {
-                    try { if (w.getRoot() != null) usable.add(w); } catch (Throwable ignored) {}
+                    try {
+                        if (isExcludedWindow(w)) continue;
+                        if (w.getRoot() != null) usable.add(w);
+                    } catch (Throwable ignored) {}
                 }
             }
             if (!usable.isEmpty()) {
@@ -260,6 +276,112 @@ public final class UiAgentMain {
         String raw = node.getClassName() + "|" + node.getViewIdResourceName() + "|" + node.getPackageName()
                 + "|" + b.left + "," + b.top + "," + b.right + "," + b.bottom;
         return Integer.toHexString(raw.hashCode());
+    }
+
+    /** Compact flat snapshot: emit only meaningful nodes, skip IME/overlay windows,
+     *  clip/prune tiny/offscreen nodes, and stop at maxNodes/time budget. */
+    private static JSONObject flat(JSONObject req) throws Exception {
+        int display = displayOf(req);
+        int maxNodes = Math.max(1, req.optInt("maxNodes", 250));
+        int sw = req.optInt("width", 0), sh = req.optInt("height", 0);
+        long waitMs = req.optLong("waitMs", 1200);
+        long started = SystemClock.elapsedRealtime();
+        JSONArray out = new JSONArray();
+        JSONArray winsOut = new JSONArray();
+        int[] total = new int[]{0};
+        int[] visited = new int[]{0};
+        boolean[] truncated = new boolean[]{false};
+        for (AccessibilityWindowInfo w : windows(display, waitMs)) {
+            AccessibilityNodeInfo root;
+            try { root = w.getRoot(); } catch (Throwable t) { continue; }
+            if (root == null) continue;
+            try {
+                winsOut.put(new JSONObject()
+                        .put("id", w.getId())
+                        .put("title", w.getTitle() == null ? "" : w.getTitle().toString())
+                        .put("pkg", root.getPackageName() == null ? "" : root.getPackageName().toString())
+                        .put("active", w.isActive())
+                        .put("focused", w.isFocused()));
+            } catch (Throwable ignored) {}
+            if (out.length() >= maxNodes) { truncated[0] = true; continue; }
+            flatVisit(root, w.getId(), "", 0, out, total, visited, truncated, maxNodes, sw, sh, started);
+        }
+        return new JSONObject().put("display", display).put("nodes", out)
+                .put("total", total[0]).put("truncated", truncated[0]).put("windows", winsOut);
+    }
+
+    private static void flatVisit(AccessibilityNodeInfo node, int windowId, String path, int depth,
+                                  JSONArray out, int[] total, int[] visited, boolean[] truncated,
+                                  int maxNodes, int sw, int sh, long started) {
+        if (node == null) return;
+        if (out.length() >= maxNodes || total[0] >= maxNodes || visited[0] >= FLAT_VISIT_LIMIT
+                || SystemClock.elapsedRealtime() - started > FLAT_TIME_BUDGET_MS) {
+            truncated[0] = true;
+            return;
+        }
+        visited[0]++;
+        boolean visible = false;
+        try { visible = node.isVisibleToUser(); } catch (Throwable ignored) {}
+        if (visible) {
+            Rect b = new Rect();
+            try { node.getBoundsInScreen(b); } catch (Throwable ignored) {}
+            boolean inScreen = true;
+            if (sw > 0 && sh > 0) inScreen = b.intersect(0, 0, sw, sh);
+            boolean bigEnough = b.width() >= 3 && b.height() >= 3;
+            if (inScreen && bigEnough && total[0] < maxNodes) {
+                boolean password = false;
+                try { password = node.isPassword(); } catch (Throwable ignored) {}
+                String text = null, desc = null;
+                try { if (!password && node.getText() != null) text = node.getText().toString(); } catch (Throwable ignored) {}
+                try { if (!password && node.getContentDescription() != null) desc = node.getContentDescription().toString(); } catch (Throwable ignored) {}
+                String rid = node.getViewIdResourceName();
+                boolean ck = node.isClickable(), lc = node.isLongClickable(), ed = node.isEditable();
+                boolean fd = node.isFocused(), sc = node.isScrollable(), sl = node.isSelected();
+                boolean cb = node.isCheckable(), ch = node.isChecked(), dis = !node.isEnabled();
+                boolean meaningful = text != null || desc != null || rid != null || ck || lc || ed || fd || sc || sl || cb || ch || password;
+                if (meaningful) {
+                    JSONObject o = new JSONObject();
+                    try {
+                        o.put("n", out.length());
+                        o.put("ref", windowId + "/" + path + "#" + fingerprint(node));
+                        if (text != null) o.put("text", text);
+                        if (desc != null) o.put("desc", desc);
+                        if (rid != null) o.put("rid", rid);
+                        String cls = node.getClassName() == null ? "" : node.getClassName().toString();
+                        if (!cls.isEmpty()) o.put("cls", cls);
+                        o.put("b", new JSONArray().put(b.left).put(b.top).put(b.right).put(b.bottom));
+                        o.put("c", new JSONArray().put((b.left + b.right) / 2).put((b.top + b.bottom) / 2));
+                        if (ck) o.put("clickable", true);
+                        if (lc) o.put("longClickable", true);
+                        if (ed) o.put("editable", true);
+                        if (fd) o.put("focused", true);
+                        if (sc) o.put("scrollable", true);
+                        if (sl) o.put("selected", true);
+                        if (ch) o.put("checked", true);
+                        if (password) o.put("password", true);
+                        if (dis) o.put("disabled", true);
+                        String pkg = node.getPackageName() == null ? "" : node.getPackageName().toString();
+                        if (!pkg.isEmpty()) o.put("pkg", pkg);
+                        out.put(o);
+                        total[0]++;
+                    } catch (Throwable ignored) {}
+                }
+            }
+        }
+        if (depth >= MAX_DEPTH) { truncated[0] = true; return; }
+        int count = 0;
+        try { count = node.getChildCount(); } catch (Throwable ignored) {}
+        for (int i = 0; i < count; i++) {
+            if (out.length() >= maxNodes || total[0] >= maxNodes || visited[0] >= FLAT_VISIT_LIMIT
+                    || SystemClock.elapsedRealtime() - started > FLAT_TIME_BUDGET_MS) {
+                truncated[0] = true;
+                return;
+            }
+            AccessibilityNodeInfo child = safeChild(node, i);
+            if (child == null) continue;
+            String childPath = path.isEmpty() ? String.valueOf(i) : path + "." + i;
+            flatVisit(child, windowId, childPath, depth + 1, out, total, visited, truncated, maxNodes, sw, sh, started);
+        }
     }
 
     private static JSONObject nodeJson(AccessibilityNodeInfo node, int windowId, String path, int depth, int[] budget) throws Exception {

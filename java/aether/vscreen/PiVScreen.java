@@ -738,6 +738,25 @@ public final class PiVScreen {
         }
     }
 
+    private static JSONObject flatSnapshot(int target, boolean fg, int maxNodes, int sw, int sh, long nodeWait) throws Exception {
+        JSONObject flat = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                JSONObject req = new JSONObject().put("op", "flat").put("display", target)
+                        .put("allowDisplay0", fg).put("maxNodes", Math.max(1, maxNodes))
+                        .put("width", sw).put("height", sh)
+                        .put("waitMs", attempt == 0 ? nodeWait : 400);
+                flat = uiAgent(req);
+                JSONArray nodes = flat.optJSONArray("nodes");
+                if ((nodes != null && nodes.length() > 0) || attempt == 1) break;
+            } catch (Throwable t) {
+                if (attempt == 1) throw t;
+            }
+            Thread.sleep(150);
+        }
+        return flat;
+    }
+
     private static JSONObject observeForeground(JSONObject p) throws Exception {
         boolean wantShot = p.optBoolean("screenshot", true);
         boolean wantNodes = p.optBoolean("nodes", true);
@@ -753,17 +772,13 @@ public final class PiVScreen {
         if (wantNodes) {
             try {
                 long nodeWait = p.optLong("nodeWaitMs", 1200);
-                JSONObject flat = null;
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    JSONObject tree = uiAgent(new JSONObject().put("op", "tree").put("display", 0).put("allowDisplay0", true)
-                            .put("maxNodes", 4000).put("waitMs", attempt == 0 ? nodeWait : 500));
-                    flat = flattenTree(tree, p.optInt("maxNodes", 250));
-                    if (flat.getJSONArray("nodes").length() > 0 || attempt == 1) break;
-                    Thread.sleep(150);
-                }
-                out.put("nodes", flat.getJSONArray("nodes"));
-                out.put("nodesTotal", flat.getInt("total"));
-                if (flat.has("windows")) out.put("windows", flat.getJSONArray("windows"));
+                int[] sz = displaySize(0);
+                JSONObject flat = flatSnapshot(0, true, p.optInt("maxNodes", 250), sz[0], sz[1], nodeWait);
+                JSONArray nodes = flat == null ? null : flat.optJSONArray("nodes");
+                out.put("nodes", nodes == null ? new JSONArray() : nodes);
+                out.put("nodesTotal", flat == null ? 0 : flat.optInt("total", nodes == null ? 0 : nodes.length()));
+                if (flat != null && flat.has("windows")) out.put("windows", flat.optJSONArray("windows"));
+                if (flat != null && flat.optBoolean("truncated")) out.put("truncated", true);
             } catch (Throwable t) {
                 out.put("nodes", new JSONArray());
                 out.put("nodesError", String.valueOf(t.getMessage()));
@@ -812,16 +827,12 @@ public final class PiVScreen {
         if (wantNodes) {
             try {
                 long nodeWait = p.optLong("nodeWaitMs", 1200);
-                JSONObject flat = null;
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    JSONObject tree = uiAgent(new JSONObject().put("op", "tree").put("display", displayId).put("maxNodes", 4000).put("waitMs", attempt == 0 ? nodeWait : 500));
-                    flat = flattenTree(tree, p.optInt("maxNodes", 250));
-                    if (flat.getJSONArray("nodes").length() > 0 || attempt == 1) break;
-                    Thread.sleep(150);
-                }
-                out.put("nodes", flat.getJSONArray("nodes"));
-                out.put("nodesTotal", flat.getInt("total"));
-                if (flat.has("windows")) out.put("windows", flat.getJSONArray("windows"));
+                JSONObject flat = flatSnapshot(displayId, false, p.optInt("maxNodes", 250), width, height, nodeWait);
+                JSONArray nodes = flat == null ? null : flat.optJSONArray("nodes");
+                out.put("nodes", nodes == null ? new JSONArray() : nodes);
+                out.put("nodesTotal", flat == null ? 0 : flat.optInt("total", nodes == null ? 0 : nodes.length()));
+                if (flat != null && flat.has("windows")) out.put("windows", flat.optJSONArray("windows"));
+                if (flat != null && flat.optBoolean("truncated")) out.put("truncated", true);
             } catch (Throwable t) {
                 out.put("nodes", new JSONArray());
                 out.put("nodesError", String.valueOf(t.getMessage()));
@@ -867,16 +878,15 @@ public final class PiVScreen {
     private static JSONObject nodesOnly(JSONObject p) throws Exception {
         boolean fg = p.optBoolean("foreground", false);
         int target = fg ? 0 : displayId;
-        JSONObject flat = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            JSONObject tree = uiAgent(new JSONObject().put("op", "tree").put("display", target).put("allowDisplay0", fg).put("maxNodes", 4000).put("waitMs", attempt == 0 ? p.optLong("nodeWaitMs", 1200) : 500));
-            flat = flattenTree(tree, p.optInt("maxNodes", 250));
-            if (flat.getJSONArray("nodes").length() > 0 || attempt == 1) break;
-            Thread.sleep(150);
-        }
-        return new JSONObject().put("ok", true).put("displayId", target).put("mode", fg ? "foreground" : "background")
-                .put("nodes", flat.getJSONArray("nodes")).put("nodesTotal", flat.getInt("total"))
-                .put("windows", flat.optJSONArray("windows") == null ? new JSONArray() : flat.optJSONArray("windows"));
+        int[] sz = displaySize(target);
+        JSONObject flat = flatSnapshot(target, fg, p.optInt("maxNodes", 250), sz[0], sz[1], p.optLong("nodeWaitMs", 1200));
+        JSONArray nodes = flat == null ? null : flat.optJSONArray("nodes");
+        JSONObject out = new JSONObject().put("ok", true).put("displayId", target).put("mode", fg ? "foreground" : "background")
+                .put("nodes", nodes == null ? new JSONArray() : nodes)
+                .put("nodesTotal", flat == null ? 0 : flat.optInt("total", nodes == null ? 0 : nodes.length()))
+                .put("windows", flat == null || flat.optJSONArray("windows") == null ? new JSONArray() : flat.optJSONArray("windows"));
+        if (flat != null && flat.optBoolean("truncated")) out.put("truncated", true);
+        return out;
     }
 
     private static JSONObject flattenTree(JSONObject tree, int maxNodes) throws Exception {
@@ -1839,10 +1849,10 @@ public final class PiVScreen {
                 boolean exact = s.optBoolean("exact", false);
                 long deadline = System.currentTimeMillis() + timeout;
                 long t0 = System.currentTimeMillis();
+                int[] wsz = displaySize(target);
                 while (true) {
-                    JSONObject tree = uiAgent(new JSONObject().put("op", "tree").put("display", target).put("allowDisplay0", fg)
-                            .put("maxNodes", 4000).put("waitMs", 50));
-                    JSONObject hit = findText(tree, text, exact);
+                    JSONObject flat = flatSnapshot(target, fg, 2000, wsz[0], wsz[1], 80);
+                    JSONObject hit = findTextFlat(flat == null ? null : flat.optJSONArray("nodes"), text, exact);
                     if (hit != null) {
                         r.put("found", hit);
                         r.put("elapsedMs", System.currentTimeMillis() - t0);
@@ -1987,6 +1997,27 @@ public final class PiVScreen {
             default:
                 throw new IllegalArgumentException("unknown step type " + type);
         }
+    }
+
+    private static JSONObject findTextFlat(JSONArray nodes, String text, boolean exact) {
+        if (nodes == null) return null;
+        for (int i = 0; i < nodes.length(); i++) {
+            JSONObject n = nodes.optJSONObject(i);
+            if (n == null) continue;
+            String t = n.optString("text", "");
+            String d = n.optString("desc", "");
+            if (!matchesText(t, text, exact) && !matchesText(d, text, exact)) continue;
+            JSONObject o = new JSONObject();
+            try {
+                if (!t.isEmpty()) o.put("text", t);
+                if (!d.isEmpty()) o.put("desc", d);
+                if (n.has("rid")) o.put("rid", n.optString("rid"));
+                if (n.has("ref")) o.put("ref", n.optString("ref"));
+                if (n.has("c")) o.put("c", n.optJSONArray("c"));
+            } catch (Throwable ignored) {}
+            return o;
+        }
+        return null;
     }
 
     private static JSONObject findText(JSONObject tree, String text, boolean exact) {

@@ -43,7 +43,7 @@ Pi-VScreen 是给 [Pi Android](https://github.com/heikeyangle-code/pi-android) �
 | 前台 `launch` | **29–49 ms** | 同一 ATM 通道，带 `displayId=0` |
 | 无障碍点击（by text/desc/ref） | **25–50 ms** | 直接节点动作，非坐标猜测 |
 | 原始注入 tap | **37–47 ms** | `injectInputEvent` 单次注入 <10ms（含调用往返） |
-| `observe`（节点 + 720px JPEG） | **40–160 ms** | 预热后；命中 JPEG 缓存约 10–35 ms |
+| `observe`（节点 + 720px JPEG） | **40–160 ms** | 预热后；命中 JPEG 缓存约 10–35 ms；扁平节点快照单独 `nodes` 热路径 16–28 ms |
 | `screenshot`（540px） | **35–40 ms** | 帧缓存 + JPEG 缓存 |
 | 后台 `waitChange` | **50–300 ms** | 事件驱动帧版本 + 16×16 亮度签名 |
 | 前台 `waitChange` | **150–300 ms** | `ScreenCapture` 硬件截图轮询 |
@@ -203,7 +203,7 @@ vscreen({ action: "close" })
 - **常驻特权服务**：一次部署，后续全部经 `127.0.0.1:7811` + token 鉴权 HTTP，不再每次起进程；token 经环境变量传递，不出现在进程命令行。
 - **直接输入注入**：`InputManager.injectInputEvent` + `displayId`，比 spawn `input` 快且可精确指定屏幕。
 - **缓存帧 + JPEG 缓存 + 区域裁剪**：界面静止也能出图，`region` 支持局部放大看清小字；双 Bitmap 复用避免每帧 10MB 分配，20fps 限速兼顾实时预览与 CPU。
-- **shell 身份无障碍树**：不要求用户开启系统无障碍服务，不打断其它无障碍服务；节点 ref 带指纹，界面变化自动报 stale。
+- **shell 身份无障碍树**：不要求用户开启系统无障碍服务，不打断其它无障碍服务；节点 ref 带指纹，界面变化自动报 stale。UiAgent 直接输出扁平快照：过滤输入法/无障碍浮层窗口，跳过无意义容器，裁剪屏外/过小节点，设 1500ms 时间预算与访问上限，只回传有意义的文本/按钮/输入框节点；重应用树读取提速约 2–3 倍（QQ 120 节点约 245ms，设置后台首次 248ms / 热路径 28ms）。
 - **输入校验**：`SET_TEXT` 后读回验证，失败自动降级剪贴板粘贴（粘贴完成后恢复用户原剪贴板）/ `input text`。
 - **不打断用户**：后台启动发现 App 正在主屏可见时返回 `APP_IN_USE_ON_MAIN`；后台任务会自动处理再启动，并校验任务确实落在虚拟屏。
 - **trusted display 降级**：部分系统不给 `ADD_TRUSTED_DISPLAY` 时自动去掉 trusted flags 重试。
