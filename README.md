@@ -8,6 +8,8 @@
 ![Pi extension](https://img.shields.io/badge/Pi-extension-8A2BE2)
 ![zero APK changes](https://img.shields.io/badge/APK%20changes-zero-success)
 
+**仓库地址**：https://github.com/heikeyangle-code/pi-vscreen
+
 Pi-VScreen 是给 [Pi Android](https://github.com/heikeyangle-code/pi-android) 用的 **Pi 扩展**，扩展内置一整套控机层（Java 守护进程 + TypeScript 工具），通过 Shizuku 以 shell（uid 2000）身份运行，**不修改 Pi 的 APK / 源码 / Manifest**，也不需要额外安装任何 App。
 
 - **后台模式**：独立虚拟屏（默认 1080×2400 @420dpi），操作其他 App，不抢焦点、不碰主屏；悬浮小窗实时预览。
@@ -80,46 +82,26 @@ PiVScreen 守护进程（aether.vscreen.PiVScreen）
 
 ---
 
-## 安装与使用
+## 安装
 
-### 前置条件
+1. 手机装好 [Pi Android](https://github.com/heikeyangle-code/pi-android)，并让 **Shizuku** 运行、授权给 Pi。
+2. 在 Pi Android 的 **设置 → 设备能力** 里打开 **「Shizuku 设备 Shell」**。
+3. 把这个仓库链接直接发给 Pi，让它自己装：
 
-1. 安装 [Pi Android](https://github.com/heikeyangle-code/pi-android)。
-2. 手机已安装并运行 **Shizuku**（或兼容分支），且已授权给 Pi。
-3. 在 Pi Android 的 **设置 → 设备能力** 中打开 **「Shizuku 设备 Shell」**。
-   - 该能力默认关闭；打开后 Pi 才能通过 Shizuku 以 ADB（uid 2000）身份执行命令。
-   - 建议同时把 `vscreen` 加入 `settings.json` 的 `defaultTools`（扩展也会在 `session_start` 自动激活）。
+   **https://github.com/heikeyangle-code/pi-vscreen**
 
-### 安装扩展
+Pi 会自动完成扩展安装并重载，之后直接用 `vscreen` 工具即可。
 
-**方式一：一行安装（推荐）**
+<details>
+<summary>手动安装（可选）</summary>
 
 ```bash
 pi install git:github.com/heikeyangle-code/pi-vscreen@main
 ```
 
-安装后 `/reload` 或新开会话生效。
+或者把 `pi-vscreen.ts` 和 `pi-vscreen.dex` 复制到 `~/.pi/agent/extensions/`，然后 `/reload` 或新开会话。
 
-**方式二：手动复制**
-
-把以下两个文件放到 `~/.pi/agent/extensions/`：
-
-```
-pi-vscreen.ts
-pi-vscreen.dex
-```
-
-然后 `/reload` 或新开会话。扩展会按 dex 的 sha256 自动判断是否需要重新部署到手机。
-
-### 开始使用
-
-新会话里直接对 Pi 说：
-
-```
-用 vscreen 打开 X，进马斯克主页，往下翻几页，截图给我看看。
-```
-
-或者用 `/vscreen status | start | restart | stop | preview on|off` 管理守护进程。
+</details>
 
 ---
 
