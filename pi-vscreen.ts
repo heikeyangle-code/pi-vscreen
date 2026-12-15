@@ -560,12 +560,25 @@ export default function piVScreenExtension(pi: ExtensionAPI) {
         }, 20000).catch((err) => ({ ok: false, error: String(err) }));
         // Safety net: a screen with no usable accessibility nodes (canvas, image-only
         // pages, games, WebView gaps) would leave the model blind with nodes only.
-        // In that case attach a screenshot automatically unless the caller said no.
-        if (
-          params.screenshot !== false &&
-          (obs?.ok === false || !Array.isArray(obs?.nodes) || obs.nodes.length === 0 || obs?.nodesError) &&
-          !obs?.imageBase64
-        ) {
+        // Retry the node tree once first (launch transitions often time out), then
+        // attach a screenshot only if the tree is still empty/unavailable.
+        let nodesUsable = Array.isArray(obs?.nodes) && obs.nodes.length > 0 && !obs?.nodesError;
+        if (params.screenshot !== false && !nodesUsable && !obs?.imageBase64) {
+          await new Promise((r) => setTimeout(r, 300));
+          try {
+            const retry = await daemonCall("/nodes", { maxNodes: params.maxNodes ?? 250, foreground: fg }, 12000);
+            if (Array.isArray(retry?.nodes) && retry.nodes.length > 0) {
+              obs.nodes = retry.nodes;
+              obs.nodesTotal = retry.nodesTotal;
+              obs.windows = retry.windows;
+              delete obs.nodesError;
+              nodesUsable = true;
+            }
+          } catch {
+            // still unavailable
+          }
+        }
+        if (params.screenshot !== false && !nodesUsable && !obs?.imageBase64) {
           try {
             const shot = await daemonCall("/screenshot", {
               quality: params.quality ?? 80,
