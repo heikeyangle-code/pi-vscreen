@@ -1,0 +1,15 @@
+{
+  "name": "pi-vscreen",
+  "version": "1.0.0",
+  "description": "Background Android virtual screen + foreground mode + floating live preview for Pi — Shizuku-powered, zero APK changes, direct Binder input, accessibility tree, closed-loop waits.",
+  "keywords": ["pi-package", "android", "shizuku", "virtual-display", "automation", "ai-agent"],
+  "license": "MIT",
+  "homepage": "https://github.com/heikeyangle-code/pi-vscreen",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/heikeyangle-code/pi-vscreen.git"
+  },
+  "pi": {
+    "extensions": ["./pi-vscreen.ts"]
+  }
+}
