@@ -422,7 +422,7 @@ const VsParams = Type.Object({
 const VSCREEN_GUIDE = [
   "Use vscreen for Android background virtual-screen automation without touching the user's real screen (display 0 is always refused).",
   "Typical flow: vscreen(action=\"launch\", package=\"...\" or uri=\"...\") → vscreen(action=\"observe\") returns accessibility nodes (n/ref/text/desc/rid/c/clickable/editable) plus a JPEG screenshot in one call.",
-  "Prefer batching in vscreen(action=\"act\", steps=[...]) with waitText/waitChange/waitIdle for closed-loop confirmation; act returns a fresh observation by default (set observeAfter=false to skip).",
+  "Prefer batching in vscreen(action=\"act\", steps=[...]) with waitText/waitChange/waitIdle for closed-loop confirmation; act returns a fresh accessibility observation by default WITHOUT a screenshot (set screenshot=true to include an image, observeAfter=false to skip). Foreground mode also uses the accessibility tree — screenshots are only needed when you want to look at pixels, not for every step.",
   "Step types: tap{x,y}, click{text|desc|rid|ref|x,y}, longClick, swipe{x1,y1,x2,y2,durationMs|points}, longPress{x,y}, scroll{direction,amount}, text{text,replace} (focused field, SET_TEXT verified), setText{ref|textSel|desc|rid,text}, key{key}, launch{package|uri|component}, wait{ms}, waitText{text,timeoutMs}, waitChange{timeoutMs}, waitIdle{quietMs}, clip{text}.",
   "Node refs are stale-checked; click by text/desc is usually more precise than coordinates. Use region=[x,y,w,h] and maxWidth=720 to zoom/read small text or reduce tokens.",
   "vscreen(action=\"apps\", filter=...) lists launchable packages; vscreen(action=\"status\") reports display/foreground app/frame state; vscreen(action=\"close\") stops the daemon and releases the virtual display.",
@@ -506,8 +506,8 @@ export default function piVScreenExtension(pi: ExtensionAPI) {
       }
 
       const fg = params.mode === "foreground";
-      const observeBody = () => ({
-        screenshot: params.screenshot ?? true,
+      const observeBody = (defaultShot = true) => ({
+        screenshot: params.screenshot ?? defaultShot,
         nodes: params.nodes ?? true,
         quality: params.quality ?? 80,
         maxWidth: params.maxWidth ?? 720,
@@ -555,7 +555,7 @@ export default function piVScreenExtension(pi: ExtensionAPI) {
           return buildResult(actRes);
         }
         const obs = await daemonCall("/observe", {
-          ...observeBody(),
+          ...observeBody(false),
           waitNewMs: params.waitNewMs ?? 140,
         }, 20000).catch((err) => ({ ok: false, error: String(err) }));
         return buildResult({ ok: actRes.ok !== false, act: actRes, observe: obs }, { isError: actRes.ok === false });

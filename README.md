@@ -17,7 +17,7 @@ Pi-VScreen 是给 [Pi Android](https://github.com/heikeyangle-code/pi-android) �
 - **无障碍控件树**：shell 身份直连 `UiAutomation`，**不需要用户去系统设置开启无障碍服务**；节点带 ref 指纹，过期自动拒绝。
 - **直接注入**：`InputManager.injectInputEvent` + `displayId`，不是每次 spawn `input` 命令。
 - **缓存帧**：`ImageReader` 常驻缓存最新帧 + JPEG 缓存 + 区域裁剪 + 20fps 限速，界面静止也能秒出图。
-- **闭环等待**：`waitText` / `waitChange` / `waitIdle`，批量 `act` 一次调用完成多步操作并返回观察结果。
+- **闭环等待**：`waitText` / `waitChange` / `waitIdle`，批量 `act` 一次调用完成多步操作并返回无障碍节点结果（默认不带截图，需要时传 `screenshot:true`）。
 
 ---
 
@@ -123,7 +123,7 @@ vscreen({ action: "launch", package: "com.twitter.android", uri: "https://x.com/
 // 一次观察：无障碍节点树 + JPEG 截图
 vscreen({ action: "observe", quality: 75, maxWidth: 720, maxNodes: 80 })
 
-// 批量操作 + 闭环等待，默认结束后自动附带一次 observe
+// 批量操作 + 闭环等待，默认结束后自动附带一次节点观察（不截图；截图传 screenshot:true）
 vscreen({
   action: "act",
   steps: [
