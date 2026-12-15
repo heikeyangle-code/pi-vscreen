@@ -422,7 +422,7 @@ const VsParams = Type.Object({
 const VSCREEN_GUIDE = [
   "Use vscreen for Android background virtual-screen automation without touching the user's real screen (display 0 is always refused).",
   "Typical flow: vscreen(action=\"launch\", package=\"...\" or uri=\"...\") → vscreen(action=\"observe\") returns accessibility nodes (n/ref/text/desc/rid/c/clickable/editable) plus a JPEG screenshot in one call.",
-  "Prefer batching in vscreen(action=\"act\", steps=[...]) with waitText/waitChange/waitIdle for closed-loop confirmation; act returns a fresh accessibility observation by default WITHOUT a screenshot (set screenshot=true to include an image, observeAfter=false to skip). Foreground mode also uses the accessibility tree — screenshots are only needed when you want to look at pixels, not for every step.",
+  "Prefer batching in vscreen(action=\"act\", steps=[...]) with waitText/waitChange/waitIdle for closed-loop confirmation; act returns a fresh accessibility observation by default WITHOUT a screenshot, but automatically attaches one when the screen has no usable nodes; set screenshot=true to force an image or observeAfter=false to skip. Foreground mode also uses the accessibility tree — screenshots are only needed when you want to look at pixels, not for every step.",
   "Step types: tap{x,y}, click{text|desc|rid|ref|x,y}, longClick, swipe{x1,y1,x2,y2,durationMs|points}, longPress{x,y}, scroll{direction,amount}, text{text,replace} (focused field, SET_TEXT verified), setText{ref|textSel|desc|rid,text}, key{key}, launch{package|uri|component}, wait{ms}, waitText{text,timeoutMs}, waitChange{timeoutMs}, waitIdle{quietMs}, clip{text}.",
   "Node refs are stale-checked; click by text/desc is usually more precise than coordinates. Use region=[x,y,w,h] and maxWidth=720 to zoom/read small text or reduce tokens.",
   "vscreen(action=\"apps\", filter=...) lists launchable packages; vscreen(action=\"status\") reports display/foreground app/frame state; vscreen(action=\"close\") stops the daemon and releases the virtual display.",
@@ -558,6 +558,34 @@ export default function piVScreenExtension(pi: ExtensionAPI) {
           ...observeBody(false),
           waitNewMs: params.waitNewMs ?? 140,
         }, 20000).catch((err) => ({ ok: false, error: String(err) }));
+        // Safety net: a screen with no usable accessibility nodes (canvas, image-only
+        // pages, games, WebView gaps) would leave the model blind with nodes only.
+        // In that case attach a screenshot automatically unless the caller said no.
+        if (
+          params.screenshot !== false &&
+          (obs?.ok === false || !Array.isArray(obs?.nodes) || obs.nodes.length === 0 || obs?.nodesError) &&
+          !obs?.imageBase64
+        ) {
+          try {
+            const shot = await daemonCall("/screenshot", {
+              quality: params.quality ?? 80,
+              maxWidth: params.maxWidth ?? 720,
+              region: params.region,
+              waitNewMs: params.waitNewMs ?? 0,
+              foreground: fg,
+            }, 12000);
+            if (shot?.imageBase64) {
+              obs.imageBase64 = shot.imageBase64;
+              obs.mime = shot.mime ?? "image/jpeg";
+              obs.imageWidth = shot.imageWidth;
+              obs.imageHeight = shot.imageHeight;
+              obs.imageBytes = shot.imageBytes;
+              obs.fallbackScreenshot = true;
+            }
+          } catch {
+            // keep the node-only observation if the screenshot also fails
+          }
+        }
         return buildResult({ ok: actRes.ok !== false, act: actRes, observe: obs }, { isError: actRes.ok === false });
       }
 

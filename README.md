@@ -123,7 +123,7 @@ vscreen({ action: "launch", package: "com.twitter.android", uri: "https://x.com/
 // 一次观察：无障碍节点树 + JPEG 截图
 vscreen({ action: "observe", quality: 75, maxWidth: 720, maxNodes: 80 })
 
-// 批量操作 + 闭环等待，默认结束后自动附带一次节点观察（不截图；截图传 screenshot:true）
+// 批量操作 + 闭环等待，默认结束后自动附带一次节点观察（不截图；若节点为空/失败会自动补截图；也可传 screenshot:true 强制附图）
 vscreen({
   action: "act",
   steps: [
