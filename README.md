@@ -200,11 +200,11 @@ vscreen({ action: "close" })
 
 ## 设计取舍
 
-- **常驻特权服务**：一次部署，后续全部经 `127.0.0.1:7811` + token 鉴权 HTTP，不再每次起进程。
+- **常驻特权服务**：一次部署，后续全部经 `127.0.0.1:7811` + token 鉴权 HTTP，不再每次起进程；token 经环境变量传递，不出现在进程命令行。
 - **直接输入注入**：`InputManager.injectInputEvent` + `displayId`，比 spawn `input` 快且可精确指定屏幕。
-- **缓存帧 + JPEG 缓存 + 区域裁剪**：界面静止也能出图，`region` 支持局部放大看清小字；20fps 限速兼顾实时预览与 CPU。
+- **缓存帧 + JPEG 缓存 + 区域裁剪**：界面静止也能出图，`region` 支持局部放大看清小字；双 Bitmap 复用避免每帧 10MB 分配，20fps 限速兼顾实时预览与 CPU。
 - **shell 身份无障碍树**：不要求用户开启系统无障碍服务，不打断其它无障碍服务；节点 ref 带指纹，界面变化自动报 stale。
-- **输入校验**：`SET_TEXT` 后读回验证，失败自动降级剪贴板粘贴 / `input text`。
+- **输入校验**：`SET_TEXT` 后读回验证，失败自动降级剪贴板粘贴（粘贴完成后恢复用户原剪贴板）/ `input text`。
 - **不打断用户**：后台启动发现 App 正在主屏可见时返回 `APP_IN_USE_ON_MAIN`；后台任务会自动处理再启动，并校验任务确实落在虚拟屏。
 - **trusted display 降级**：部分系统不给 `ADD_TRUSTED_DISPLAY` 时自动去掉 trusted flags 重试。
 - **悬浮预览自绘**：不依赖 TextView/主题字体资源，纯 `Canvas` 绘制，支持拖动/缩放/关闭，状态持久化。

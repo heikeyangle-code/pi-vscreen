@@ -99,6 +99,7 @@ public final class PiVScreen {
     private static HandlerThread frameThread;
     private static Handler frameHandler;
     private static Bitmap latestBitmap;
+    private static Bitmap spareBitmap;
     private static long frameVersion = 0;
     private static String cachedKey;
     private static String cachedB64;
@@ -150,7 +151,9 @@ public final class PiVScreen {
     public static void main(String[] args) {
         try {
             port = Integer.parseInt(args[0]);
-            token = args[1];
+            token = System.getenv("PI_VSCREEN_TOKEN");
+            if (token == null || token.isEmpty()) token = args.length > 1 ? args[1] : "";
+            if (token.isEmpty()) throw new IllegalStateException("missing token");
             Looper.prepareMainLooper();
             ctx = shellContext();
             loadPreviewState();
@@ -400,20 +403,26 @@ public final class PiVScreen {
         try {
             img = r.acquireLatestImage();
             if (img == null) return;
-            Bitmap bmp = imageToBitmap(img);
-            int[] sig = signature(bmp);
+            int iw = img.getWidth(), ih = img.getHeight();
+            Bitmap target = null;
+            synchronized (frameLock) { target = spareBitmap; }
+            if (target == null || target.isRecycled() || target.getWidth() != iw || target.getHeight() != ih) {
+                target = imageToBitmap(img);
+            } else {
+                copyImageInto(img, target);
+            }
+            int[] sig = signature(target);
+            final Bitmap ready = target;
             synchronized (frameLock) {
                 Bitmap old = latestBitmap;
-                latestBitmap = bmp;
+                latestBitmap = ready;
+                spareBitmap = (old != null && old != ready) ? old : null;
                 lastSig = sig;
                 frameVersion++;
                 cachedKey = null;
                 cachedB64 = null;
                 lastFrameAt = SystemClock.elapsedRealtime();
                 frameLock.notifyAll();
-                if (old != null && old != bmp) {
-                    try { old.recycle(); } catch (Throwable ignored) {}
-                }
             }
             maybeUpdatePreview();
         } catch (Throwable t) {
@@ -435,9 +444,16 @@ public final class PiVScreen {
         }
         if (frameHandler != null) { try { frameHandler.removeCallbacks(FRAME_PROCESS_RUNNABLE); } catch (Throwable ignored) {} }
         synchronized (frameLock) { framePending = false; lastFrameProcessedAt = 0; }
-        if (frameThread != null) { try { frameThread.quitSafely(); } catch (Throwable ignored) {} frameThread = null; frameHandler = null; }
+        HandlerThread ft = frameThread;
+        frameThread = null;
+        frameHandler = null;
+        if (ft != null) {
+            try { ft.quitSafely(); } catch (Throwable ignored) {}
+            try { ft.join(500); } catch (Throwable ignored) {}
+        }
         synchronized (frameLock) {
             if (latestBitmap != null) { try { latestBitmap.recycle(); } catch (Throwable ignored) {} latestBitmap = null; }
+            if (spareBitmap != null) { try { spareBitmap.recycle(); } catch (Throwable ignored) {} spareBitmap = null; }
             lastSig = null;
             frameLock.notifyAll();
         }
@@ -483,6 +499,31 @@ public final class PiVScreen {
             }
         }
         return bmp;
+    }
+
+    private static void copyImageInto(Image image, Bitmap target) {
+        int w = image.getWidth(), h = image.getHeight();
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer buf = plane.getBuffer();
+        int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        if (pixelStride == 4 && rowStride == w * 4) {
+            buf.rewind();
+            target.copyPixelsFromBuffer(buf);
+        } else {
+            int[] row = new int[w];
+            for (int y = 0; y < h; y++) {
+                int base = y * rowStride;
+                for (int x = 0; x < w; x++) {
+                    int o = base + x * pixelStride;
+                    int r = buf.get(o) & 0xff;
+                    int g = buf.get(o + 1) & 0xff;
+                    int b = buf.get(o + 2) & 0xff;
+                    row[x] = 0xff000000 | (r << 16) | (g << 8) | b;
+                }
+                target.setPixels(row, 0, w, 0, y, w, 1);
+            }
+        }
     }
 
     private static int[] signature(Bitmap bmp) {
@@ -1552,6 +1593,15 @@ public final class PiVScreen {
         try {
             if (clipboardManager == null) clipboardManager = makeClipboard();
             if (clipboardManager != null) {
+                String oldClip = null;
+                boolean hadOldClip = false;
+                try {
+                    ClipData prev = clipboardManager.getPrimaryClip();
+                    if (prev != null && prev.getItemCount() > 0 && prev.getItemAt(0).getText() != null) {
+                        oldClip = prev.getItemAt(0).getText().toString();
+                        hadOldClip = true;
+                    }
+                } catch (Throwable ignored) {}
                 clipboardManager.setPrimaryClip(ClipData.newPlainText("pi-vscreen", text));
                 Thread.sleep(80);
                 if (!replace) {
@@ -1570,6 +1620,9 @@ public final class PiVScreen {
                         if (afterText.contains(text)) break;
                     } catch (Throwable ignored) {}
                     Thread.sleep(180);
+                }
+                if (hadOldClip) {
+                    try { clipboardManager.setPrimaryClip(ClipData.newPlainText("pi-vscreen", oldClip)); } catch (Throwable ignored) {}
                 }
                 out.put("method", "clipboard_paste");
                 out.put("after", afterText);

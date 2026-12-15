@@ -233,7 +233,7 @@ async function startDaemon(forceRestart: boolean): Promise<DaemonState> {
   saveState();
   await shizukuExec(`pkill -f '[a]ether.vscreen.PiVScreen' 2>/dev/null; pkill -f '[a]ether.vscreen.UiAgentMain' 2>/dev/null; true`, 8000);
   const launchCmd =
-    `cd ${REMOTE_DIR} && (CLASSPATH=${REMOTE_DEX} nohup app_process /system/bin aether.vscreen.PiVScreen ${st.port} ${st.token} > ${REMOTE_DIR}/daemon.log 2>&1 &); sleep 0.25; cat ${REMOTE_DIR}/daemon.log 2>/dev/null || true`;
+    `cd ${REMOTE_DIR} && (PI_VSCREEN_TOKEN='${st.token}' CLASSPATH=${REMOTE_DEX} nohup app_process /system/bin aether.vscreen.PiVScreen ${st.port} > ${REMOTE_DIR}/daemon.log 2>&1 &); sleep 0.25; cat ${REMOTE_DIR}/daemon.log 2>/dev/null || true`;
   const launchOut = await shizukuExec(launchCmd, 12000);
   const deadline = Date.now() + 6000;
   let status: any = null;
