@@ -656,9 +656,16 @@ export default function piVScreenExtension(pi: ExtensionAPI) {
     } catch {
       // ignore activation failure
     }
-    ensureDaemon().catch((err) => {
-      lastError = err instanceof Error ? err.message : String(err);
-    });
+    ensureDaemon()
+      .then(async (st) => {
+        // Preview suppression is per-session: a fresh Pi session clears any
+        // previous session's "closed by X" state, so the next background
+        // operation shows the floating preview again automatically.
+        await daemonRaw(st.port, st.token, "/preview", { reset: true }, 5000);
+      })
+      .catch((err) => {
+        lastError = err instanceof Error ? err.message : String(err);
+      });
   });
 
   pi.on("session_shutdown", async () => {

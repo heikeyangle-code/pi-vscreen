@@ -1986,6 +1986,10 @@ public final class PiVScreen {
 
     private static JSONObject preview(JSONObject p) throws Exception {
         synchronized (previewLock) {
+            if (p.optBoolean("reset", false)) {
+                setPreviewSuppressed(false);
+                return new JSONObject().put("ok", true).put("reset", true).put("suppressed", false);
+            }
             boolean enabled = p.optBoolean("enabled", true);
             if (!enabled) {
                 setPreviewSuppressed(true);
@@ -2290,7 +2294,7 @@ public final class PiVScreen {
         try {
             File dir = PREVIEW_STATE_FILE.getParentFile();
             if (dir != null && !dir.exists()) dir.mkdirs();
-            String content = "suppressed=" + (previewAutoSuppressed ? "1" : "0")
+            String content = "suppressed=0"
                     + "\nx=" + previewLastX + "\ny=" + previewLastY + "\nw=" + previewLastW + "\n";
             FileOutputStream fos = new FileOutputStream(PREVIEW_STATE_FILE);
             try { fos.write(content.getBytes("UTF-8")); } finally { fos.close(); }
@@ -2310,7 +2314,7 @@ public final class PiVScreen {
                     if (eq <= 0) continue;
                     String k = line.substring(0, eq).trim();
                     String v = line.substring(eq + 1).trim();
-                    if (k.equals("suppressed")) previewAutoSuppressed = v.equals("1") || v.equals("true");
+                    if (k.equals("suppressed")) previewAutoSuppressed = false;
                     else if (k.equals("x")) previewLastX = Integer.parseInt(v);
                     else if (k.equals("y")) previewLastY = Integer.parseInt(v);
                     else if (k.equals("w")) previewLastW = Math.max(160, Math.min(900, Integer.parseInt(v)));

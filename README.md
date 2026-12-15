@@ -193,7 +193,7 @@ vscreen({ action: "close" })
 - 自绘 View：不依赖 TextView/主题字体，纯 `Canvas` + `Paint` 绘制缩略图和 `✕`。
 - 右上角蓝色边框内 `✕` 关闭；**关闭后不再自动弹**，直到显式 `preview enabled:true`。
 - 拖动移动（松手自动限制在屏幕内）；单击切换 420px / 240px 大小。
-- 抑制状态、位置、大小持久化到 `/data/local/tmp/pi-vscreen/preview.state`，守护进程重启后保持。
+- 抑制状态**按会话记忆**：本会话点 `✕` 后不再自动弹，新开会话自动恢复自动预览；位置、大小持久化到 `/data/local/tmp/pi-vscreen/preview.state`。
 - 类型为 `TYPE_APPLICATION_OVERLAY`（仅 shell 权限即可，无需额外 APK / 无障碍服务）。
 
 ---
